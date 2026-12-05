@@ -1343,6 +1343,17 @@ interface BodyDef {
      */
     active?: boolean;
     userData?: any;
+    /**
+     * Speed limit (限速) in meters per second for this body's linear velocity.
+     * After every completed time step the linear velocity magnitude is clamped
+     * back to this value, scaling the horizontal and vertical components by the
+     * same ratio (the direction is kept). Velocities already at or below the
+     * limit are left unchanged. Defaults to `Infinity` (no limit).
+     *
+     * Scene data may also use the aliases `maxSpeed`, `maxLinearSpeed`,
+     * `maximumSpeed`, `velocityLimit` and others; see `SpeedLimit.ts`.
+     */
+    speedLimit?: number;
     /** Styling for dev-tools. */
     style?: Style;
 }
@@ -1378,6 +1389,8 @@ declare class Body {
     /** @internal */ m_islandFlag: boolean;
     /** @internal */ m_toiFlag: boolean;
     /** @internal */ m_userData: unknown;
+    /** @internal Speed limit (限速) in m/s for the linear velocity; Infinity = none. */
+    m_speedLimit: number;
     /** @internal */ m_type: BodyType;
     /** @internal */ m_mass: number;
     /** @internal */ m_invMass: number;
@@ -1419,6 +1432,38 @@ declare class Body {
     getNext(): Body | null;
     setUserData(data: any): void;
     getUserData(): unknown;
+    /**
+     * Get the speed limit (限速) for this body's linear velocity in m/s.
+     * `Infinity` means no limit is set and the body may accelerate freely.
+     */
+    getSpeedLimit(): number;
+    /**
+     * Set the speed limit (限速) for this body's linear velocity in m/s. The
+     * limit is enforced after every completed time step: the linear velocity
+     * magnitude is clamped back to the limit, scaling both components by the
+     * same ratio. Pass `Infinity` (or a negative / non-finite value) to remove
+     * the limit.
+     */
+    setSpeedLimit(limit: number): void;
+    /** Property-style access to {@link Body.getSpeedLimit}. */
+    get speedLimit(): number;
+    set speedLimit(value: number);
+    /** Alias for {@link Body.speedLimit} (maximum-speed wording). */
+    get maxSpeed(): number;
+    set maxSpeed(value: number);
+    /** Alias for {@link Body.speedLimit}. */
+    get maxLinearSpeed(): number;
+    set maxLinearSpeed(value: number);
+    /** Alias for {@link Body.speedLimit}. */
+    get velocityLimit(): number;
+    set velocityLimit(value: number);
+    /**
+     * Clamp the linear velocity magnitude to the body's speed limit, if any.
+     * Does nothing when no limit is configured or the velocity is within it.
+     *
+     * @internal
+     */
+    _enforceSpeedLimit(): void;
     getFixtureList(): Fixture | null;
     getJointList(): JointEdge | null;
     /**
@@ -2468,6 +2513,14 @@ declare class World {
      */
     step(timeStep: number, velocityIterations?: number, positionIterations?: number): void;
     /**
+     * @internal
+     * Clamp every moving body's linear velocity to its configured speed limit
+     * (限速), if it has one. Called after each completed time step, so the step
+     * just walked used the unclamped velocity and the next step starts from the
+     * limit. Static bodies keep their zero velocity and are skipped.
+     */
+    _enforceBodySpeedLimits(): void;
+    /**
      * Queue a function to be called after ongoing simulation step. If no simulation is in progress call it immediately.
      */
     queueUpdate(callback: (world: World) => unknown): void;
@@ -2694,6 +2747,35 @@ declare class Mat33 {
     static mulVec2(a: Mat33, b: Vec2Value): Vec2;
     static add(a: Mat33, b: Mat33): Mat33;
 }
+
+/**
+ * Keywords accepted when a per-body speed limit (限速) is read from a body
+ * definition or scene data. The canonical field is `speedLimit`; the aliases
+ * cover the wording used by scene files and other physics APIs.
+ *
+ * @internal
+ */
+declare const SPEED_LIMIT_KEYS: readonly ["speedLimit", "maxSpeed", "maxLinearSpeed", "maximumSpeed", "maximumLinearSpeed", "linearSpeedLimit", "maxVelocity", "maxLinearVelocity", "maximumVelocity", "velocityLimit", "speedCap", "speedClamp", "limitSpeed"];
+/**
+ * Normalize a configured speed limit to a non-negative finite number in
+ * meters per second. `undefined`, `null`, non-numbers, `NaN` and negative
+ * values mean "no limit" (`Number.POSITIVE_INFINITY`). A value of `0` is a
+ * valid limit that stops the body at every step.
+ */
+declare function normalizeSpeedLimit(value: unknown): number;
+/**
+ * Read a speed limit from a body definition, checking the canonical
+ * `speedLimit` field and the accepted aliases.
+ */
+declare function readSpeedLimitDef(def: unknown): number;
+/**
+ * Clamp a linear velocity to the given speed `limit`, keeping its direction:
+ * the horizontal and vertical components are scaled by the same ratio.
+ * Velocities whose magnitude is already within the limit are left untouched.
+ *
+ * @internal
+ */
+declare function enforceSpeedLimit(v: Vec2, limit: number): void;
 
 declare module "./planck-with-testbed" {
     /** @hidden @deprecated Use new keyword. */
@@ -5115,6 +5197,7 @@ type planck_RopeJointOpt = RopeJointOpt;
 type planck_Rot = Rot;
 declare const planck_Rot: typeof Rot;
 type planck_RotValue = RotValue;
+declare const planck_SPEED_LIMIT_KEYS: typeof SPEED_LIMIT_KEYS;
 type planck_SerializedType = SerializedType;
 type planck_Serializer<T> = Serializer<T>;
 declare const planck_Serializer: typeof Serializer;
@@ -5182,15 +5265,18 @@ type planck_WorldManifold = WorldManifold;
 declare const planck_WorldManifold: typeof WorldManifold;
 type planck_WorldRayCastCallback = WorldRayCastCallback;
 declare const planck_clipSegmentToLine: typeof clipSegmentToLine;
+declare const planck_enforceSpeedLimit: typeof enforceSpeedLimit;
 declare const planck_getPointStates: typeof getPointStates;
 declare const planck_internal: typeof internal;
 declare const planck_mixFriction: typeof mixFriction;
 declare const planck_mixRestitution: typeof mixRestitution;
+declare const planck_normalizeSpeedLimit: typeof normalizeSpeedLimit;
+declare const planck_readSpeedLimitDef: typeof readSpeedLimitDef;
 declare const planck_stats: typeof stats;
 declare const planck_testOverlap: typeof testOverlap;
 declare const planck_testbed: typeof testbed;
 declare namespace planck {
-  export { planck_AABB as AABB, planck_Body as Body, BoxShape as Box, planck_BoxShape as BoxShape, planck_BroadPhase as BroadPhase, ChainShape as Chain, planck_ChainShape as ChainShape, CircleShape as Circle, planck_CircleShape as CircleShape, planck_ClipVertex as ClipVertex, planck_CollideCircles as CollideCircles, planck_CollideEdgeCircle as CollideEdgeCircle, planck_CollideEdgePolygon as CollideEdgePolygon, planck_CollidePolygonCircle as CollidePolygonCircle, planck_CollidePolygons as CollidePolygons, planck_Contact as Contact, planck_ContactEdge as ContactEdge, planck_ContactFeatureType as ContactFeatureType, planck_ContactID as ContactID, planck_ContactImpulse as ContactImpulse, planck_DataDriver as DataDriver, planck_Distance as Distance, planck_DistanceInput as DistanceInput, planck_DistanceJoint as DistanceJoint, planck_DistanceOutput as DistanceOutput, planck_DistanceProxy as DistanceProxy, planck_DynamicTree as DynamicTree, EdgeShape as Edge, planck_EdgeShape as EdgeShape, planck_Fixture as Fixture, planck_FixtureProxy as FixtureProxy, planck_FrictionJoint as FrictionJoint, planck_GearJoint as GearJoint, planck_Joint as Joint, planck_JointEdge as JointEdge, planck_Manifold as Manifold, planck_ManifoldPoint as ManifoldPoint, planck_ManifoldType as ManifoldType, planck_Mat22 as Mat22, planck_Mat33 as Mat33, math as Math, planck_MotorJoint as MotorJoint, planck_MouseJoint as MouseJoint, planck_PointState as PointState, PolygonShape as Polygon, planck_PolygonShape as PolygonShape, planck_PrismaticJoint as PrismaticJoint, planck_PulleyJoint as PulleyJoint, planck_RevoluteJoint as RevoluteJoint, planck_RopeJoint as RopeJoint, planck_Rot as Rot, planck_Serializer as Serializer, planck_Settings as Settings, planck_SettingsInternal as SettingsInternal, planck_Shape as Shape, planck_ShapeCast as ShapeCast, planck_ShapeCastInput as ShapeCastInput, planck_ShapeCastOutput as ShapeCastOutput, planck_SimplexCache as SimplexCache, planck_Solver as Solver, planck_Sweep as Sweep, planck_TOIInput as TOIInput, planck_TOIOutput as TOIOutput, planck_TOIOutputState as TOIOutputState, planck_Testbed as Testbed, planck_TimeOfImpact as TimeOfImpact, planck_TimeStep as TimeStep, planck_Transform as Transform, planck_TreeNode as TreeNode, planck_Vec2 as Vec2, planck_Vec3 as Vec3, planck_VelocityConstraintPoint as VelocityConstraintPoint, planck_WeldJoint as WeldJoint, planck_WheelJoint as WheelJoint, planck_World as World, planck_WorldManifold as WorldManifold, planck_clipSegmentToLine as clipSegmentToLine, planck_getPointStates as getPointStates, planck_internal as internal, planck_mixFriction as mixFriction, planck_mixRestitution as mixRestitution, planck_stats as stats, planck_testOverlap as testOverlap, planck_testbed as testbed };
+  export { planck_AABB as AABB, planck_Body as Body, BoxShape as Box, planck_BoxShape as BoxShape, planck_BroadPhase as BroadPhase, ChainShape as Chain, planck_ChainShape as ChainShape, CircleShape as Circle, planck_CircleShape as CircleShape, planck_ClipVertex as ClipVertex, planck_CollideCircles as CollideCircles, planck_CollideEdgeCircle as CollideEdgeCircle, planck_CollideEdgePolygon as CollideEdgePolygon, planck_CollidePolygonCircle as CollidePolygonCircle, planck_CollidePolygons as CollidePolygons, planck_Contact as Contact, planck_ContactEdge as ContactEdge, planck_ContactFeatureType as ContactFeatureType, planck_ContactID as ContactID, planck_ContactImpulse as ContactImpulse, planck_DataDriver as DataDriver, planck_Distance as Distance, planck_DistanceInput as DistanceInput, planck_DistanceJoint as DistanceJoint, planck_DistanceOutput as DistanceOutput, planck_DistanceProxy as DistanceProxy, planck_DynamicTree as DynamicTree, EdgeShape as Edge, planck_EdgeShape as EdgeShape, planck_Fixture as Fixture, planck_FixtureProxy as FixtureProxy, planck_FrictionJoint as FrictionJoint, planck_GearJoint as GearJoint, planck_Joint as Joint, planck_JointEdge as JointEdge, planck_Manifold as Manifold, planck_ManifoldPoint as ManifoldPoint, planck_ManifoldType as ManifoldType, planck_Mat22 as Mat22, planck_Mat33 as Mat33, math as Math, planck_MotorJoint as MotorJoint, planck_MouseJoint as MouseJoint, planck_PointState as PointState, PolygonShape as Polygon, planck_PolygonShape as PolygonShape, planck_PrismaticJoint as PrismaticJoint, planck_PulleyJoint as PulleyJoint, planck_RevoluteJoint as RevoluteJoint, planck_RopeJoint as RopeJoint, planck_Rot as Rot, planck_SPEED_LIMIT_KEYS as SPEED_LIMIT_KEYS, planck_Serializer as Serializer, planck_Settings as Settings, planck_SettingsInternal as SettingsInternal, planck_Shape as Shape, planck_ShapeCast as ShapeCast, planck_ShapeCastInput as ShapeCastInput, planck_ShapeCastOutput as ShapeCastOutput, planck_SimplexCache as SimplexCache, planck_Solver as Solver, planck_Sweep as Sweep, planck_TOIInput as TOIInput, planck_TOIOutput as TOIOutput, planck_TOIOutputState as TOIOutputState, planck_Testbed as Testbed, planck_TimeOfImpact as TimeOfImpact, planck_TimeStep as TimeStep, planck_Transform as Transform, planck_TreeNode as TreeNode, planck_Vec2 as Vec2, planck_Vec3 as Vec3, planck_VelocityConstraintPoint as VelocityConstraintPoint, planck_WeldJoint as WeldJoint, planck_WheelJoint as WheelJoint, planck_World as World, planck_WorldManifold as WorldManifold, planck_clipSegmentToLine as clipSegmentToLine, planck_enforceSpeedLimit as enforceSpeedLimit, planck_getPointStates as getPointStates, planck_internal as internal, planck_mixFriction as mixFriction, planck_mixRestitution as mixRestitution, planck_normalizeSpeedLimit as normalizeSpeedLimit, planck_readSpeedLimitDef as readSpeedLimitDef, planck_stats as stats, planck_testOverlap as testOverlap, planck_testbed as testbed };
   export type { planck_AABBValue as AABBValue, planck_ActiveKeys as ActiveKeys, planck_BodyDef as BodyDef, planck_BodyType as BodyType, planck_ClassName as ClassName, planck_DataDriverListener as DataDriverListener, planck_DataType as DataType, planck_DistanceJointDef as DistanceJointDef, planck_DistanceJointOpt as DistanceJointOpt, planck_DynamicTreeQueryCallback as DynamicTreeQueryCallback, planck_EvaluateFunction as EvaluateFunction, planck_FixtureDef as FixtureDef, planck_FixtureOpt as FixtureOpt, planck_FrictionJointDef as FrictionJointDef, planck_FrictionJointOpt as FrictionJointOpt, planck_GearJointDef as GearJointDef, planck_GearJointOpt as GearJointOpt, planck_JointDef as JointDef, planck_JointOpt as JointOpt, planck_KEY as KEY, planck_MassData as MassData, planck_MotorJointDef as MotorJointDef, planck_MotorJointOpt as MotorJointOpt, planck_MouseJointDef as MouseJointDef, planck_MouseJointOpt as MouseJointOpt, planck_ObjectType as ObjectType, planck_PrismaticJointDef as PrismaticJointDef, planck_PrismaticJointOpt as PrismaticJointOpt, planck_PulleyJointDef as PulleyJointDef, planck_PulleyJointOpt as PulleyJointOpt, planck_RayCastCallback as RayCastCallback, planck_RayCastInput as RayCastInput, planck_RayCastOutput as RayCastOutput, planck_RevoluteJointDef as RevoluteJointDef, planck_RevoluteJointOpt as RevoluteJointOpt, planck_RopeJointDef as RopeJointDef, planck_RopeJointOpt as RopeJointOpt, planck_RotValue as RotValue, planck_SerializedType as SerializedType, planck_SerializerOptions as SerializerOptions, planck_ShapeType as ShapeType, planck_Style as Style, planck_TestbedCallback as TestbedCallback, planck_TestbedFactoryOptions as TestbedFactoryOptions, planck_TestbedInterface as TestbedInterface, planck_TestbedMountOptions as TestbedMountOptions, planck_TransformValue as TransformValue, planck_Vec2Value as Vec2Value, planck_Vec3Value as Vec3Value, planck_WeldJointDef as WeldJointDef, planck_WeldJointOpt as WeldJointOpt, planck_WheelJointDef as WheelJointDef, planck_WheelJointOpt as WheelJointOpt, planck_WorldAABBQueryCallback as WorldAABBQueryCallback, planck_WorldDef as WorldDef, planck_WorldRayCastCallback as WorldRayCastCallback };
 }
 
@@ -5200,5 +5286,5 @@ declare namespace planck {
  */
 declare const StageTestbed: new () => unknown;
 
-export { AABB, Body, BoxShape as Box, BoxShape, BroadPhase, ChainShape as Chain, ChainShape, CircleShape as Circle, CircleShape, ClipVertex, CollideCircles, CollideEdgeCircle, CollideEdgePolygon, CollidePolygonCircle, CollidePolygons, Contact, ContactEdge, ContactFeatureType, ContactID, ContactImpulse, DataDriver, Distance, DistanceInput, DistanceJoint, DistanceOutput, DistanceProxy, DynamicTree, EdgeShape as Edge, EdgeShape, Fixture, FixtureProxy, FrictionJoint, GearJoint, Joint, JointEdge, Manifold, ManifoldPoint, ManifoldType, Mat22, Mat33, math as Math, MotorJoint, MouseJoint, PointState, PolygonShape as Polygon, PolygonShape, PrismaticJoint, PulleyJoint, RevoluteJoint, RopeJoint, Rot, Serializer, Settings, SettingsInternal, Shape, ShapeCast, ShapeCastInput, ShapeCastOutput, SimplexCache, Solver, StageTestbed, Sweep, TOIInput, TOIOutput, TOIOutputState, Testbed, TimeOfImpact, TimeStep, Transform, TreeNode, Vec2, Vec3, VelocityConstraintPoint, WeldJoint, WheelJoint, World, WorldManifold, clipSegmentToLine, planck as default, getPointStates, internal, mixFriction, mixRestitution, stats, testOverlap, testbed };
+export { AABB, Body, BoxShape as Box, BoxShape, BroadPhase, ChainShape as Chain, ChainShape, CircleShape as Circle, CircleShape, ClipVertex, CollideCircles, CollideEdgeCircle, CollideEdgePolygon, CollidePolygonCircle, CollidePolygons, Contact, ContactEdge, ContactFeatureType, ContactID, ContactImpulse, DataDriver, Distance, DistanceInput, DistanceJoint, DistanceOutput, DistanceProxy, DynamicTree, EdgeShape as Edge, EdgeShape, Fixture, FixtureProxy, FrictionJoint, GearJoint, Joint, JointEdge, Manifold, ManifoldPoint, ManifoldType, Mat22, Mat33, math as Math, MotorJoint, MouseJoint, PointState, PolygonShape as Polygon, PolygonShape, PrismaticJoint, PulleyJoint, RevoluteJoint, RopeJoint, Rot, SPEED_LIMIT_KEYS, Serializer, Settings, SettingsInternal, Shape, ShapeCast, ShapeCastInput, ShapeCastOutput, SimplexCache, Solver, StageTestbed, Sweep, TOIInput, TOIOutput, TOIOutputState, Testbed, TimeOfImpact, TimeStep, Transform, TreeNode, Vec2, Vec3, VelocityConstraintPoint, WeldJoint, WheelJoint, World, WorldManifold, clipSegmentToLine, planck as default, enforceSpeedLimit, getPointStates, internal, mixFriction, mixRestitution, normalizeSpeedLimit, readSpeedLimitDef, stats, testOverlap, testbed };
 export type { AABBValue, ActiveKeys, BodyDef, BodyType, ClassName, DataDriverListener, DataType, DistanceJointDef, DistanceJointOpt, DynamicTreeQueryCallback, EvaluateFunction, FixtureDef, FixtureOpt, FrictionJointDef, FrictionJointOpt, GearJointDef, GearJointOpt, JointDef, JointOpt, KEY, MassData, MotorJointDef, MotorJointOpt, MouseJointDef, MouseJointOpt, ObjectType, PrismaticJointDef, PrismaticJointOpt, PulleyJointDef, PulleyJointOpt, RayCastCallback, RayCastInput, RayCastOutput, RevoluteJointDef, RevoluteJointOpt, RopeJointDef, RopeJointOpt, RotValue, SerializedType, SerializerOptions, ShapeType, Style, TestbedCallback, TestbedFactoryOptions, TestbedInterface, TestbedMountOptions, TransformValue, Vec2Value, Vec3Value, WeldJointDef, WeldJointOpt, WheelJointDef, WheelJointOpt, WorldAABBQueryCallback, WorldDef, WorldRayCastCallback };

@@ -130,7 +130,7 @@ math.isPowerOfTwo = isPowerOfTwo;
 math.mod = mod;
 math.clamp = clamp;
 math.random = random;
-var math_abs$9 = Math.abs;
+var math_abs$a = Math.abs;
 var math_sqrt$5 = Math.sqrt;
 var math_max$8 = Math.max;
 var math_min$8 = Math.min;
@@ -414,7 +414,7 @@ var Vec2 = (
       return Vec22.neo(-v3.x, -v3.y);
     };
     Vec22.abs = function(v3) {
-      return Vec22.neo(math_abs$9(v3.x), math_abs$9(v3.y));
+      return Vec22.neo(math_abs$a(v3.x), math_abs$a(v3.y));
     };
     Vec22.mid = function(v3, w) {
       return Vec22.neo((v3.x + w.x) * 0.5, (v3.y + w.y) * 0.5);
@@ -954,7 +954,7 @@ var Pool = (
     return Pool2;
   })()
 );
-var math_abs$8 = Math.abs;
+var math_abs$9 = Math.abs;
 var math_max$6 = Math.max;
 var TreeNode = (
   /** @class */
@@ -1333,7 +1333,7 @@ var DynamicTree = (
         if (node.height <= 1) {
           continue;
         }
-        var balance = math_abs$8(node.child2.height - node.child1.height);
+        var balance = math_abs$9(node.child2.height - node.child1.height);
         maxBalance = math_max$6(maxBalance, balance);
       }
       this.iteratorPool.release(it);
@@ -1447,7 +1447,7 @@ var DynamicTree = (
         }
         var c2 = node.aabb.getCenter();
         var h = node.aabb.getExtents();
-        var separation = math_abs$8(Vec2.dot(v3, Vec2.sub(p1, c2))) - Vec2.dot(abs_v, h);
+        var separation = math_abs$9(Vec2.dot(v3, Vec2.sub(p1, c2))) - Vec2.dot(abs_v, h);
         if (separation > 0) {
           continue;
         }
@@ -2419,6 +2419,46 @@ var Fixture = (
     return Fixture2;
   })()
 );
+var SPEED_LIMIT_KEYS = [
+  "speedLimit",
+  "maxSpeed",
+  "maxLinearSpeed",
+  "maximumSpeed",
+  "maximumLinearSpeed",
+  "linearSpeedLimit",
+  "maxVelocity",
+  "maxLinearVelocity",
+  "maximumVelocity",
+  "velocityLimit",
+  "speedCap",
+  "speedClamp",
+  "limitSpeed"
+];
+function normalizeSpeedLimit(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+function readSpeedLimitDef(def) {
+  if (!def || typeof def !== "object") {
+    return Number.POSITIVE_INFINITY;
+  }
+  var data = def;
+  for (var _i = 0, SPEED_LIMIT_KEYS_1 = SPEED_LIMIT_KEYS; _i < SPEED_LIMIT_KEYS_1.length; _i++) {
+    var key = SPEED_LIMIT_KEYS_1[_i];
+    if (typeof data[key] === "number") {
+      return normalizeSpeedLimit(data[key]);
+    }
+  }
+  return Number.POSITIVE_INFINITY;
+}
+function enforceSpeedLimit(v3, limit) {
+  if (!Number.isFinite(limit)) {
+    return;
+  }
+  v3.clamp(limit);
+}
 var STATIC = "static";
 var KINEMATIC = "kinematic";
 var DYNAMIC = "dynamic";
@@ -2447,6 +2487,7 @@ var Body = (
   /** @class */
   (function() {
     function Body2(world, def) {
+      this.m_speedLimit = Number.POSITIVE_INFINITY;
       this.style = {};
       this.appData = {};
       def = options(def, BodyDefDefault);
@@ -2459,6 +2500,7 @@ var Body = (
       this.m_islandFlag = false;
       this.m_toiFlag = false;
       this.m_userData = def.userData;
+      this.m_speedLimit = readSpeedLimitDef(def);
       this.m_type = def.type;
       if (this.m_type == DYNAMIC) {
         this.m_mass = 1;
@@ -2499,16 +2541,7 @@ var Body = (
       for (var f = this.m_fixtureList; f; f = f.m_next) {
         fixtures.push(f);
       }
-      return {
-        type: this.m_type,
-        bullet: this.m_bulletFlag,
-        fixedRotation: this.m_fixedRotationFlag,
-        position: this.m_xf.p,
-        angle: this.m_xf.q.getAngle(),
-        linearVelocity: this.m_linearVelocity,
-        angularVelocity: this.m_angularVelocity,
-        fixtures
-      };
+      return __assign({ type: this.m_type, bullet: this.m_bulletFlag, fixedRotation: this.m_fixedRotationFlag, position: this.m_xf.p, angle: this.m_xf.q.getAngle(), linearVelocity: this.m_linearVelocity, angularVelocity: this.m_angularVelocity, fixtures }, Number.isFinite(this.m_speedLimit) ? { speedLimit: this.m_speedLimit } : {});
     };
     Body2._deserialize = function(data, world, restore) {
       var body = new Body2(world, data);
@@ -2534,6 +2567,62 @@ var Body = (
     };
     Body2.prototype.getUserData = function() {
       return this.m_userData;
+    };
+    Body2.prototype.getSpeedLimit = function() {
+      return this.m_speedLimit;
+    };
+    Body2.prototype.setSpeedLimit = function(limit) {
+      this.m_speedLimit = normalizeSpeedLimit(limit);
+    };
+    Object.defineProperty(Body2.prototype, "speedLimit", {
+      /** Property-style access to {@link Body.getSpeedLimit}. */
+      get: function() {
+        return this.m_speedLimit;
+      },
+      set: function(value) {
+        this.setSpeedLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Body2.prototype, "maxSpeed", {
+      /** Alias for {@link Body.speedLimit} (maximum-speed wording). */
+      get: function() {
+        return this.m_speedLimit;
+      },
+      set: function(value) {
+        this.setSpeedLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Body2.prototype, "maxLinearSpeed", {
+      /** Alias for {@link Body.speedLimit}. */
+      get: function() {
+        return this.m_speedLimit;
+      },
+      set: function(value) {
+        this.setSpeedLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Body2.prototype, "velocityLimit", {
+      /** Alias for {@link Body.speedLimit}. */
+      get: function() {
+        return this.m_speedLimit;
+      },
+      set: function(value) {
+        this.setSpeedLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Body2.prototype._enforceSpeedLimit = function() {
+      if (!Number.isFinite(this.m_speedLimit)) {
+        return;
+      }
+      this.m_linearVelocity.clamp(this.m_speedLimit);
     };
     Body2.prototype.getFixtureList = function() {
       return this.m_fixtureList;
@@ -3246,7 +3335,7 @@ var Distance = function(output2, cache2, input2) {
       plusScaleVec2(output2.pointA, rA2, normal$4);
       minusScaleVec2(output2.pointB, rB2, normal$4);
     } else {
-      var p = subVec2(temp$5, output2.pointA, output2.pointB);
+      var p = combine2Vec2(temp$5, 0.5, output2.pointA, 0.5, output2.pointB);
       copyVec2(output2.pointA, p);
       copyVec2(output2.pointB, p);
       output2.distance = 0;
@@ -3750,7 +3839,7 @@ var ShapeCast = function(output2, input2) {
   output2.iterations = iter;
   return true;
 };
-var math_abs$7 = Math.abs;
+var math_abs$8 = Math.abs;
 var math_max$3 = Math.max;
 var TOIInput = (
   /** @class */
@@ -3898,7 +3987,7 @@ var TimeOfImpact = function(output2, input2) {
         ++rootIterCount;
         ++stats.toiRootIters;
         var s3 = separationFunction.evaluate(t);
-        if (math_abs$7(s3 - target) < tolerance) {
+        if (math_abs$8(s3 - target) < tolerance) {
           t2 = t;
           break;
         }
@@ -4085,7 +4174,7 @@ var SeparationFunction = (
 var separationFunction = new SeparationFunction();
 TimeOfImpact.Input = TOIInput;
 TimeOfImpact.Output = TOIOutput;
-var math_abs$6 = Math.abs;
+var math_abs$7 = Math.abs;
 var math_sqrt$3 = Math.sqrt;
 var math_min$5 = Math.min;
 var TimeStep = (
@@ -4338,7 +4427,7 @@ var Solver = (
         }
         var rotation2 = h * w;
         if (rotation2 * rotation2 > SettingsInternal.maxRotationSquared) {
-          var ratio = SettingsInternal.maxRotation / math_abs$6(rotation2);
+          var ratio = SettingsInternal.maxRotation / math_abs$7(rotation2);
           w *= ratio;
         }
         plusScaleVec2(c, h, v);
@@ -4629,7 +4718,7 @@ var Solver = (
         }
         var rotation2 = h * w;
         if (rotation2 * rotation2 > SettingsInternal.maxRotationSquared) {
-          var ratio = SettingsInternal.maxRotation / math_abs$6(rotation2);
+          var ratio = SettingsInternal.maxRotation / math_abs$7(rotation2);
           w *= ratio;
         }
         plusScaleVec2(c, h, v);
@@ -6339,6 +6428,9 @@ var World = (
       if (this.m_continuousPhysics && timeStep > 0) {
         this.m_solver.solveWorldTOI(this.s_step);
       }
+      if (timeStep > 0) {
+        this._enforceBodySpeedLimits();
+      }
       if (this.m_clearForces) {
         this.clearForces();
       }
@@ -6348,6 +6440,14 @@ var World = (
         callback(this);
       }
       this.publish("post-step", timeStep);
+    };
+    World2.prototype._enforceBodySpeedLimits = function() {
+      for (var b2 = this.m_bodyList; b2; b2 = b2.getNext()) {
+        if (b2.isStatic()) {
+          continue;
+        }
+        b2._enforceSpeedLimit();
+      }
     };
     World2.prototype.queueUpdate = function(callback) {
       if (!this.isLocked()) {
@@ -6989,6 +7089,7 @@ var ChainShape = (
 );
 var math_max$1 = Math.max;
 var math_min$3 = Math.min;
+var math_abs$6 = Math.abs;
 var temp$1 = vec2(0, 0);
 var e$1 = vec2(0, 0);
 var e1$1 = vec2(0, 0);
@@ -7106,10 +7207,11 @@ var PolygonShape = (
           var r = Vec2.sub(ps[ie2], ps[hull[m]]);
           var v3 = Vec2.sub(ps[j], ps[hull[m]]);
           var c2 = Vec2.crossVec2Vec2(r, v3);
-          if (c2 < 0) {
+          var tolerance = EPSILON * r.length() * v3.length();
+          if (c2 < -tolerance) {
             ie2 = j;
           }
-          if (c2 === 0 && v3.lengthSquared() > r.lengthSquared()) {
+          if (math_abs$6(c2) <= tolerance && v3.lengthSquared() > r.lengthSquared()) {
             ie2 = j;
           }
         }
@@ -11779,6 +11881,7 @@ const planck = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProper
   RevoluteJoint,
   RopeJoint,
   Rot,
+  SPEED_LIMIT_KEYS,
   Serializer,
   Settings,
   SettingsInternal,
@@ -11807,10 +11910,13 @@ const planck = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProper
   World,
   WorldManifold,
   clipSegmentToLine,
+  enforceSpeedLimit,
   getPointStates,
   internal,
   mixFriction,
   mixRestitution,
+  normalizeSpeedLimit,
+  readSpeedLimitDef,
   stats,
   testOverlap,
   testbed
@@ -11867,6 +11973,7 @@ export {
   RevoluteJoint,
   RopeJoint,
   Rot,
+  SPEED_LIMIT_KEYS,
   Serializer,
   Settings,
   SettingsInternal,
@@ -11894,10 +12001,13 @@ export {
   WorldManifold,
   clipSegmentToLine,
   planck as default,
+  enforceSpeedLimit,
   getPointStates,
   internal,
   mixFriction,
   mixRestitution,
+  normalizeSpeedLimit,
+  readSpeedLimitDef,
   stats,
   testOverlap,
   testbed

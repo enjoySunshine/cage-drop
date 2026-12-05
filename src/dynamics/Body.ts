@@ -21,6 +21,7 @@ import { JointEdge } from "./Joint";
 import { World } from "./World";
 import { ContactEdge } from "./Contact";
 import { Style } from "../util/Testbed";
+import { normalizeSpeedLimit, readSpeedLimitDef } from "./SpeedLimit";
 
 /** @internal */ const _ASSERT = typeof ASSERT === "undefined" ? false : ASSERT;
 
@@ -116,6 +117,18 @@ export interface BodyDef {
   active?: boolean;
   userData?: any;
 
+  /**
+   * Speed limit (限速) in meters per second for this body's linear velocity.
+   * After every completed time step the linear velocity magnitude is clamped
+   * back to this value, scaling the horizontal and vertical components by the
+   * same ratio (the direction is kept). Velocities already at or below the
+   * limit are left unchanged. Defaults to `Infinity` (no limit).
+   *
+   * Scene data may also use the aliases `maxSpeed`, `maxLinearSpeed`,
+   * `maximumSpeed`, `velocityLimit` and others; see `SpeedLimit.ts`.
+   */
+  speedLimit?: number;
+
   /** Styling for dev-tools. */
   style?: Style;
 }
@@ -176,6 +189,8 @@ export class Body {
   /** @internal */ m_islandFlag: boolean;
   /** @internal */ m_toiFlag: boolean;
   /** @internal */ m_userData: unknown;
+  /** @internal Speed limit (限速) in m/s for the linear velocity; Infinity = none. */
+  m_speedLimit: number = Number.POSITIVE_INFINITY;
   /** @internal */ m_type: BodyType;
   /** @internal */ m_mass: number;
   /** @internal */ m_invMass: number;
@@ -233,6 +248,7 @@ export class Body {
     this.m_toiFlag = false;
 
     this.m_userData = def.userData;
+    this.m_speedLimit = readSpeedLimitDef(def);
     this.m_type = def.type;
 
     if (this.m_type == DYNAMIC) {
@@ -301,6 +317,9 @@ export class Body {
       linearVelocity: this.m_linearVelocity,
       angularVelocity: this.m_angularVelocity,
       fixtures,
+      // Only serialize a configured limit so bodies without one keep their
+      // exact previous shape.
+      ...(Number.isFinite(this.m_speedLimit) ? { speedLimit: this.m_speedLimit } : {}),
     };
   }
 
@@ -335,6 +354,74 @@ export class Body {
 
   getUserData(): unknown {
     return this.m_userData;
+  }
+
+  /**
+   * Get the speed limit (限速) for this body's linear velocity in m/s.
+   * `Infinity` means no limit is set and the body may accelerate freely.
+   */
+  getSpeedLimit(): number {
+    return this.m_speedLimit;
+  }
+
+  /**
+   * Set the speed limit (限速) for this body's linear velocity in m/s. The
+   * limit is enforced after every completed time step: the linear velocity
+   * magnitude is clamped back to the limit, scaling both components by the
+   * same ratio. Pass `Infinity` (or a negative / non-finite value) to remove
+   * the limit.
+   */
+  setSpeedLimit(limit: number): void {
+    this.m_speedLimit = normalizeSpeedLimit(limit);
+  }
+
+  /** Property-style access to {@link Body.getSpeedLimit}. */
+  get speedLimit(): number {
+    return this.m_speedLimit;
+  }
+
+  set speedLimit(value: number) {
+    this.setSpeedLimit(value);
+  }
+
+  /** Alias for {@link Body.speedLimit} (maximum-speed wording). */
+  get maxSpeed(): number {
+    return this.m_speedLimit;
+  }
+
+  set maxSpeed(value: number) {
+    this.setSpeedLimit(value);
+  }
+
+  /** Alias for {@link Body.speedLimit}. */
+  get maxLinearSpeed(): number {
+    return this.m_speedLimit;
+  }
+
+  set maxLinearSpeed(value: number) {
+    this.setSpeedLimit(value);
+  }
+
+  /** Alias for {@link Body.speedLimit}. */
+  get velocityLimit(): number {
+    return this.m_speedLimit;
+  }
+
+  set velocityLimit(value: number) {
+    this.setSpeedLimit(value);
+  }
+
+  /**
+   * Clamp the linear velocity magnitude to the body's speed limit, if any.
+   * Does nothing when no limit is configured or the velocity is within it.
+   *
+   * @internal
+   */
+  _enforceSpeedLimit(): void {
+    if (!Number.isFinite(this.m_speedLimit)) {
+      return;
+    }
+    this.m_linearVelocity.clamp(this.m_speedLimit);
   }
 
   getFixtureList(): Fixture | null {

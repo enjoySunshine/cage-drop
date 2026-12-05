@@ -52,4 +52,40 @@ describe("Serializer", function () {
     console.log(valid || validate.errors);
     expect(valid).be.true;
   });
+
+  it("accepts a work order with speed-limited bodies", function () {
+    var world = new World({ gravity: new Vec2(0, -10) });
+
+    // clamped and diagonal cages are limited to 3, the free cage is not
+    [
+      { x: 0, vx: 0, limit: 3 },
+      { x: 5, vx: 0 },
+      { x: 10, vx: 4, limit: 3 },
+    ].forEach(function (def) {
+      var body = world.createBody({
+        position: new Vec2(def.x, 8),
+        linearVelocity: new Vec2(def.vx, 0),
+        type: "dynamic",
+      });
+      body.createFixture(new BoxShape(0.3, 0.3), { density: 1, friction: 0 });
+      if (def.limit !== undefined) {
+        body.setSpeedLimit(def.limit);
+      }
+    });
+
+    var json = Serializer.toJson(world);
+
+    var speeds = json
+      .filter(function (entry: any) {
+        return entry.type === "dynamic";
+      })
+      .map(function (entry: any) {
+        return entry.speedLimit;
+      });
+    expect(speeds).to.deep.equal([3, undefined, 3]);
+
+    var valid = validate(json);
+    console.log(valid || validate.errors);
+    expect(valid).be.true;
+  });
 });

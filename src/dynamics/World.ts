@@ -859,6 +859,14 @@ export class World {
       this.m_solver.solveWorldTOI(this.s_step);
     }
 
+    // Enforce per-body speed limits (限速) once the step has been walked: the
+    // position integration above used the unclamped velocity, and any velocity
+    // over the limit is now scaled back to it, keeping its direction, before
+    // the next step adds gravity again.
+    if (timeStep > 0.0) {
+      this._enforceBodySpeedLimits();
+    }
+
     if (this.m_clearForces) {
       this.clearForces();
     }
@@ -871,6 +879,22 @@ export class World {
     }
 
     this.publish("post-step", timeStep);
+  }
+
+  /**
+   * @internal
+   * Clamp every moving body's linear velocity to its configured speed limit
+   * (限速), if it has one. Called after each completed time step, so the step
+   * just walked used the unclamped velocity and the next step starts from the
+   * limit. Static bodies keep their zero velocity and are skipped.
+   */
+  _enforceBodySpeedLimits(): void {
+    for (let b = this.m_bodyList; b; b = b.getNext()) {
+      if (b.isStatic()) {
+        continue;
+      }
+      b._enforceSpeedLimit();
+    }
   }
 
   /**
